@@ -14,6 +14,7 @@ import dev.aiui.data.MemoryRepository
 import dev.aiui.data.PrefsRepository
 import dev.aiui.data.ProfileRepository
 import dev.aiui.data.SpeechRepository
+import dev.aiui.data.WebSearchRepository
 import dev.aiui.data.db.AppDatabase
 import dev.aiui.llm.AnthropicAdapter
 import dev.aiui.llm.ApiFormat
@@ -31,16 +32,18 @@ class AppContainer(app: Application) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val http = buildHttpClient()
     val db = AppDatabase.create(app)
-    val prefs = PrefsRepository(app)
+    private val vault = KeyVault()
+    val prefs = PrefsRepository(app, vault)
     val attachments = AttachmentStore(app)
     private val openAi = OpenAiCompatAdapter(http)
     private val clients = mapOf(
         ApiFormat.ANTHROPIC to AnthropicAdapter(http),
         ApiFormat.OPENAI to openAi,
     )
-    val profiles = ProfileRepository(db, KeyVault(), clients)
+    val profiles = ProfileRepository(db, vault, clients)
     val memory = MemoryRepository(db.memories())
-    val chats = ChatRepository(db, profiles, prefs, attachments, memory, clients, openAi, appScope)
+    val webSearch = WebSearchRepository(http, prefs)
+    val chats = ChatRepository(db, profiles, prefs, attachments, memory, webSearch, clients, openAi, appScope)
     val speech = SpeechRepository(profiles, prefs, openAi)
     val voiceRecorder = VoiceRecorder(app)
     val speechPlayer = SpeechPlayer(app)
