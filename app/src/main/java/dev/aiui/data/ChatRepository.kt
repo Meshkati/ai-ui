@@ -52,6 +52,7 @@ class ChatRepository(
     private val prefs: PrefsRepository,
     private val attachments: AttachmentStore,
     private val memory: MemoryRepository,
+    private val webSearch: WebSearchRepository,
     private val clients: Map<ApiFormat, LlmClient>,
     private val images: OpenAiCompatAdapter,
     private val scope: CoroutineScope,
@@ -251,15 +252,20 @@ class ChatRepository(
                 return
             }
             val settings = prefs.current()
+            val memoryTools = if (settings.memory && settings.memoryUpdates) MemoryRepository.tools else emptyList()
+            val searchTools = if (settings.webSearch) listOf(WebSearchRepository.tool) else emptyList()
             val request = LlmRequest(
                 model = modelId,
                 system = if (settings.memory) memory.systemPrompt(conversation.systemPrompt) else conversation.systemPrompt,
                 messages = buildHistory(history, conversation, endpoint.format, endpoint.baseUrl),
                 maxOutputTokens = model?.maxOutputTokens ?: AnthropicAdapter.DEFAULT_MAX_TOKENS,
-                tools = if (settings.memory && settings.memoryUpdates) MemoryRepository.tools else emptyList(),
+                tools = memoryTools + searchTools,
             )
             val stream = ReplyStream(clients.getValue(endpoint.format), endpoint) { call ->
-                memory.run(call).also { if (!it.isError) memoryUpdated = true }
+                when {
+                    call.name == WebSearchRepository.SEARCH -> webSearch.run(call)
+                    else -> memory.run(call).also { if (!it.isError) memoryUpdated = true }
+                }
             }
             reply = stream
             var lastWrite = 0L

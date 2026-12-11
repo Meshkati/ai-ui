@@ -31,6 +31,8 @@ data class AppPrefs(
     val memory: Boolean = true,
     /** Models may save and forget memories. Off for models that save badly. */
     val memoryUpdates: Boolean = true,
+    /** True when a Brave Search API key is saved; the model may call web_search. */
+    val webSearch: Boolean = false,
 )
 
 /** What the update check last learned from GitHub ([dev.aiui.update.UpdateChecker]). */
@@ -45,7 +47,7 @@ data class UpdatePrefs(
 
 private val Context.dataStore by preferencesDataStore(name = "prefs")
 
-class PrefsRepository(private val context: Context) {
+class PrefsRepository(private val context: Context, private val vault: KeyVault) {
 
     val prefs: Flow<AppPrefs> = context.dataStore.data.map { it.toAppPrefs() }
 
@@ -104,6 +106,22 @@ class PrefsRepository(private val context: Context) {
         context.dataStore.edit { it[MEMORY_UPDATES] = enabled }
     }
 
+    /** Saves, keeps or clears the Brave key: null keeps the saved one, blank removes it. */
+    suspend fun setBraveApiKey(newKey: String?) {
+        val saved = context.dataStore.data.first()[BRAVE_KEY]
+        val encrypted = when {
+            newKey == null -> saved
+            newKey.isBlank() -> null
+            else -> vault.encrypt(newKey.trim())
+        }
+        context.dataStore.edit {
+            if (encrypted == null) it.remove(BRAVE_KEY) else it[BRAVE_KEY] = encrypted
+        }
+    }
+
+    suspend fun revealBraveApiKey(): String? =
+        context.dataStore.data.first()[BRAVE_KEY]?.let { runCatching { vault.decrypt(it) }.getOrNull() }
+
     suspend fun setSpeechToText(choice: ModelChoice?) = setChoice(STT_PROFILE, STT_MODEL, choice)
 
     suspend fun setTextToSpeech(choice: ModelChoice?) = setChoice(TTS_PROFILE, TTS_MODEL, choice)
@@ -137,6 +155,7 @@ class PrefsRepository(private val context: Context) {
         textToSpeech = choice(TTS_PROFILE, TTS_MODEL),
         memory = this[MEMORY] ?: true,
         memoryUpdates = this[MEMORY_UPDATES] ?: true,
+        webSearch = this[BRAVE_KEY] != null,
     )
 
     private companion object {
@@ -155,5 +174,6 @@ class PrefsRepository(private val context: Context) {
         val NEXT_UPDATE_CHECK = longPreferencesKey("next_update_check")
         val MEMORY = booleanPreferencesKey("memory")
         val MEMORY_UPDATES = booleanPreferencesKey("memory_updates")
+        val BRAVE_KEY = stringPreferencesKey("brave_api_key")
     }
 }

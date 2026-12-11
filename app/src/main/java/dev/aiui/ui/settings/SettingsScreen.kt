@@ -23,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -93,6 +94,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setDynamicColor(enabled: Boolean) = viewModelScope.launch { prefsRepo.setDynamicColor(enabled) }
     fun deleteAllChats() = viewModelScope.launch { chats.deleteAll() }
     suspend fun exportJson(): String = chats.exportJson()
+    fun setBraveApiKey(key: String?) = viewModelScope.launch { prefsRepo.setBraveApiKey(key) }
 
     fun checkForUpdate() {
         if (checkingForUpdate) return
@@ -124,6 +126,7 @@ fun SettingsScreen(
     var showPicker by remember { mutableStateOf(false) }
     var voicePicker by remember { mutableStateOf<ModelPurpose?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showWebSearchDialog by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -193,6 +196,12 @@ fun SettingsScreen(
                     Row_("Personalization", "Your name and the system prompt for new chats", onClick = onOpenPersonalization)
                     SectionDivider()
                     Row_("Memory", memoryLabel(prefs.memory, memories.size), onClick = onOpenMemory)
+                    SectionDivider()
+                    Row_(
+                        "Web search",
+                        if (prefs.webSearch) "On — Brave Search API key saved" else "Off — add a Brave Search API key to enable",
+                        onClick = { showWebSearchDialog = true },
+                    )
                 }
             }
             item {
@@ -303,6 +312,20 @@ fun SettingsScreen(
             onTurnOff = { save(null) },
         )
     }
+    if (showWebSearchDialog) {
+        WebSearchKeyDialog(
+            configured = prefs.webSearch,
+            onSave = { key ->
+                vm.setBraveApiKey(key)
+                showWebSearchDialog = false
+            },
+            onClear = {
+                vm.setBraveApiKey("")
+                showWebSearchDialog = false
+            },
+            onDismiss = { showWebSearchDialog = false },
+        )
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -323,6 +346,50 @@ private fun memoryLabel(on: Boolean, saved: Int): String = when {
     !on -> "Off"
     saved == 0 -> "On, nothing saved yet"
     else -> "On, $saved saved"
+}
+
+@Composable
+private fun WebSearchKeyDialog(
+    configured: Boolean,
+    onSave: (String) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var key by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Web search") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Enter a Brave Search API key. The model calls web_search when it needs current information.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("Brave Search API key") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { if (key.isNotBlank()) onSave(key) }, enabled = key.isNotBlank()) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (configured) {
+                    TextButton(onClick = onClear) {
+                        Text("Remove key", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
 }
 
 private fun updateStatus(installed: String, checking: Boolean, found: Updates.Found?): String = when {
